@@ -1,0 +1,4 @@
+# Os arquivos ficam exatamente como foram gravados (provas e codigo com CRLF).
+* -text
+*.exe binary
+*.png binary

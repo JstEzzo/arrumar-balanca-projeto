@@ -1,0 +1,19 @@
+using System;using System.Security.AccessControl;using System.Security.Principal;using RepairApp;
+class TestStorageAcl {
+ static int n;static void Check(bool b,string s){if(!b)throw new Exception(s);n++;Console.WriteLine("OK: "+s);}static bool Fails(Action a){try{a();return false;}catch{return true;}}
+ static void Main(){
+  var app=TrustedStorage.Template(false);TrustedStorage.ValidateAcl(app,false);Check(true,"template do aplicativo possui dono e escritores protegidos");
+  var service=TrustedStorage.Template(true);TrustedStorage.ValidateAcl(service,true);Check(Fails(delegate{TrustedStorage.ValidateAcl(service,false);}),"pasta gravavel pelo servico nao e aceita como armazenamento do aplicativo elevado");
+  var users=new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid,null);app.AddAccessRule(new FileSystemAccessRule(users,FileSystemRights.Write,AccessControlType.Allow));Check(Fails(delegate{TrustedStorage.ValidateAcl(app,false);}),"escrita por usuario comum bloqueada");
+  app=TrustedStorage.Template(false);app.AddAccessRule(new FileSystemAccessRule(users,FileSystemRights.DeleteSubdirectoriesAndFiles,AccessControlType.Allow));Check(Fails(delegate{TrustedStorage.ValidateAcl(app,false);}),"DELETE_CHILD em pasta ancestral tambem bloqueado");
+  app=TrustedStorage.Template(false);app.SetOwner(users);Check(Fails(delegate{TrustedStorage.ValidateAcl(app,false);}),"proprietario nao administrativo rejeitado");
+  Check(Fails(delegate{TrustedStorage.EnsureDirectory(System.IO.Path.GetTempPath(),false,true);}),"destino arbitrario rejeitado antes de criar arquivos");
+  Check(TrustedStorage.AppHistory!=TrustedStorage.ServiceHistory&&TrustedStorage.AppHistory.StartsWith(TrustedStorage.Root),"armazenamento do servico separado da janela elevada");
+  TrustedStorage.ValidateFileAcl(TrustedStorage.FileTemplate(false),false);Check(true,"arquivo administrativo possui dono explicito independentemente da politica de dono padrao do Windows");
+  bool privateOnly=true;foreach(FileSystemAccessRule rule in TrustedStorage.PrivateFileTemplate().GetAccessRules(true,true,typeof(SecurityIdentifier))){var sid=(SecurityIdentifier)rule.IdentityReference;if(rule.AccessControlType==AccessControlType.Allow&&!sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)&&!sid.IsWellKnown(WellKnownSidType.LocalSystemSid))privateOnly=false;}Check(privateOnly,"snapshot com dados de registro nao concede leitura a usuarios comuns ou ao servico");
+  var privateAcl=TrustedStorage.PrivateFileTemplate();TrustedStorage.ValidatePrivateFileAcl(privateAcl);Check(true,"ACL privada valida e aceita");privateAcl.AddAccessRule(new FileSystemAccessRule(users,FileSystemRights.Read,AccessControlType.Allow));Check(Fails(delegate{TrustedStorage.ValidatePrivateFileAcl(privateAcl);}),"ACL privada com leitura publica e recusada");
+  Check(Fails(delegate{TrustedStorage.ValidateFileAcl(TrustedStorage.FileTemplate(true),false);}),"arquivo do servico nao e aceito como arquivo administrativo");
+  string file=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"BK400_Acl_Stream_"+Guid.NewGuid().ToString("N")+".jsonl");try{var user=WindowsIdentity.GetCurrent().User;var acl=TrustedStorage.FileTemplate(false);acl.SetOwner(user);acl.AddAccessRule(new FileSystemAccessRule(user,FileSystemRights.FullControl,AccessControlType.Allow));using(var stream=new System.IO.FileStream(file,System.IO.FileMode.Append,FileSystemRights.AppendData,System.IO.FileShare.Read,4096,System.IO.FileOptions.WriteThrough,acl)){stream.WriteByte(65);stream.Flush(true);}Check(System.IO.File.ReadAllText(file)=="A","sobrecarga segura de FileStream AppendData funciona em arquivo temporario proprio");}finally{if(System.IO.File.Exists(file))System.IO.File.Delete(file);}
+  Console.WriteLine("PASS: "+n+" verificacoes de ACL em memoria; nenhuma pasta de sistema ou COM alterada.");
+ }
+}

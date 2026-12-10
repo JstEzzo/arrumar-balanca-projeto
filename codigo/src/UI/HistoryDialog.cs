@@ -1,0 +1,17 @@
+using System;using System.Drawing;using System.Linq;using System.Windows.Forms;
+namespace RepairApp {
+ internal sealed class HistoryDialog:Form {
+  internal HistoryDialog():this(null){}
+  internal HistoryDialog(Func<System.Collections.Generic.List<HistoryEvent>> collect){
+   Text="Histórico — sem valores individuais de peso";Size=new Size(1000,620);MinimumSize=new Size(750,440);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;
+   var layout=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Padding=new Padding(12)};layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,90));Controls.Add(layout);
+   var filter=new FlowLayoutPanel{Dock=DockStyle.Fill};var port=new TextBox{Width=70};var search=new TextBox{Width=180};var from=new DateTimePicker{Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=125};var to=new DateTimePicker{Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=125};var refresh=new Button{Text="Filtrar",AutoSize=true};filter.Controls.AddRange(new Control[]{new Label{Text="COM:",AutoSize=true},port,new Label{Text="Busca:",AutoSize=true},search,from,to,refresh});layout.Controls.Add(filter,0,0);
+   var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};layout.Controls.Add(grid,0,1);var export=new Button{Text="Exportar CSV",AutoSize=true};var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));var summary=new Label{Dock=DockStyle.Fill,Font=new Font("Segoe UI",9),TextAlign=ContentAlignment.MiddleLeft};footer.Controls.Add(summary,0,0);footer.Controls.Add(export,0,1);layout.Controls.Add(footer,0,2);System.Collections.Generic.List<HistoryEvent> rows=null;
+   Action load=delegate{try{rows=collect==null?PersistentHistory.Production().Query(from.Checked?(DateTime?)from.Value.Date:null,to.Checked?(DateTime?)to.Value.Date.AddDays(1).AddTicks(-1):null,port.Text.Trim(),search.Text):collect();grid.DataSource=rows.Select(e=>new{UTC=e.Utc,COM=e.Port,Etapa=e.Stage,Resultado=e.Result,Local=e.LocalResult,Remoto=e.RemoteResult,Restaurado=e.Restored,Reinicio=e.RestartPending,Segundos=e.Seconds,Bytes=e.Bytes,Quadros=e.Frames}).ToList();summary.Text=HistoryStatistics.From(rows).Summary;Text="Histórico — "+rows.Count+" eventos filtrados";}catch(Exception ex){MessageBox.Show(this,ex.Message,"Histórico incompleto",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
+   refresh.Click+=delegate{load();};Shown+=delegate{load();};export.Click+=delegate{if(rows==null)return;using(var dialog=new SaveFileDialog{Filter="CSV|*.csv",FileName="Historico_Arrumar_Balanca.csv"})if(dialog.ShowDialog(this)==DialogResult.OK)try{PersistentHistory.Export(dialog.FileName,rows);MessageBox.Show(this,"Exportado em: "+dialog.FileName);}catch(Exception ex){MessageBox.Show(this,ex.Message);}};
+   footer.Controls.Remove(export);footer.RowCount=1;new ResponsiveLayout(this,layout,1);
+   var actions=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(12,6,12,6)};actions.Controls.Add(export);Controls.Add(actions);
+   WindowViewport.Attach(this);
+  }
+ }
+}

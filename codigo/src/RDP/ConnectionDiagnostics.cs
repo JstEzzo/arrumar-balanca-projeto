@@ -1,0 +1,40 @@
+﻿using System;using System.IO;using System.Linq;using System.Text;using System.Diagnostics;using System.Runtime.InteropServices;using Microsoft.Win32;
+namespace RepairApp {
+ internal static class ConnectionDiagnostics {
+  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern uint QueryDosDevice(string name,char[] target,int count);
+  internal static bool? SerialRedirection(string text){if(text==null||text.Length>262144)throw new InvalidDataException("Arquivo RDP excede o limite de análise.");var matches=text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Where(x=>x.StartsWith("redirectcomports:",StringComparison.OrdinalIgnoreCase)).ToArray();if(matches.Length!=1)return null;var parts=matches[0].Split(new[]{':'},3);int value;if(parts.Length!=3||parts[1]!="i"||!int.TryParse(parts[2],out value)||value<0||value>1)return null;return value==1;}
+  internal static string DescribeRdp(string text){
+   if(text==null||text.Length>262144)throw new InvalidDataException("Arquivo RDP excede o limite de análise.");
+   var lines=text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);var b=new StringBuilder();
+   string[] keys={"redirectcomports","redirectprinters","redirectsmartcards","redirectclipboard","redirectwebauthn","authentication level","enablecredsspsupport","negotiate security layer","gatewayusagemethod","remoteapplicationmode"};
+   foreach(string key in keys){var matches=lines.Where(x=>x.StartsWith(key+":",StringComparison.OrdinalIgnoreCase)).ToArray();if(matches.Length==0)b.AppendLine(key+": não definido");else if(matches.Length>1)b.AppendLine(key+": DUPLICADO — configuração ambígua");else{var parts=matches[0].Split(new[]{':'},3);int value;if(parts.Length==3&&parts[1]=="i"&&int.TryParse(parts[2],out value))b.AppendLine(key+": "+value);else b.AppendLine(key+": formato inesperado");}}
+   b.AppendLine("Assinatura declarada: "+lines.Any(x=>x.StartsWith("signature:s:",StringComparison.OrdinalIgnoreCase))+". A assinatura não foi validada por esta análise.");
+   b.AppendLine("Somente opções permitidas foram interpretadas. Senhas, credenciais, comandos de inicialização e certificados não são exibidos.");
+   b.AppendLine("Nome do arquivo não identifica o FC. Redirecionamento configurado não comprova leitura na VM ou no FC. Nenhuma opção ou aviso de segurança foi alterado.");b.AppendLine(ConnectionEvidence.ConfiguredFile(SerialRedirection(text)).Describe());return b.ToString();
+  }
+  internal static string Local(){
+   var b=new StringBuilder();b.AppendLine("DIAGNÓSTICO LOCAL / RDP — "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));b.AppendLine("Computador: "+Environment.MachineName+"; Windows: "+Environment.OSVersion.Version+"; processo: "+(Environment.Is64BitProcess?"64":"32")+" bits");
+   b.AppendLine("Sessão atual remota (Windows): "+System.Windows.Forms.SystemInformation.TerminalServerSession+". Isso não identifica a aplicação FC.");
+   try{var clients=RemoteClients.Running();b.AppendLine("Clientes de conexão remota abertos (mstsc, msrdc, RDCMan): "+(clients.Length==0?"nenhum":string.Join(", ",clients))+". Presença não comprova ocupação serial.");}catch(Exception ex){b.AppendLine("Consulta de processos indisponível: "+ex.GetType().Name);}
+   foreach(var hive in new[]{Registry.LocalMachine,Registry.CurrentUser})foreach(string suffix in new[]{"",@"\Client"})try{using(var key=hive.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"+suffix)){object value=key==null?null:key.GetValue("fDisableCcm");b.AppendLine(hive.Name+" Terminal Services"+suffix+" fDisableCcm: "+(value==null?"não definido":value.ToString())+". Valor 1 bloqueia redirecionamento no host ao qual a política se aplica.");}}catch(Exception ex){b.AppendLine("Política não consultada: "+ex.GetType().Name);}
+   try{var inventory=HardwareInventory.Ports().Where(p=>SelectedPort.Valid(p.Port)).Take(256).ToArray();foreach(var port in inventory){string type=port.Id.StartsWith("USB",StringComparison.OrdinalIgnoreCase)?"USB–Serial":port.Id.StartsWith("ACPI",StringComparison.OrdinalIgnoreCase)?"serial enumerada por ACPI":port.Id.StartsWith("BTH",StringComparison.OrdinalIgnoreCase)?"Bluetooth":"virtual/outra — confirmar fabricante";b.AppendLine(port.Port+" | "+type+" | "+port.Id);string fc=FcGuide.PortWarning(port.Port);if(fc!=null)b.AppendLine("  AVISO FC: "+fc);}b.AppendLine(DriverDetails(inventory,HardwareInventory.Drivers));}catch(Exception ex){b.AppendLine("Inventário PnP incompleto: "+ex.Message);}
+   var names=new char[131072];uint count=QueryDosDevice(null,names,names.Length);if(count==0)b.AppendLine("Aliases DOS indisponíveis; código "+Marshal.GetLastWin32Error());else foreach(var name in new string(names,0,(int)count).Split('\0').Where(SelectedPort.Valid).Take(256)){var target=new char[4096];uint n=QueryDosDevice(name,target,target.Length);if(n==0)b.AppendLine(name+": destino não consultado; código "+Marshal.GetLastWin32Error());else{string path=new string(target,0,(int)n).TrimEnd('\0').Replace('\0','|');b.AppendLine(name+" → "+path+(path.IndexOf("RdpDr",StringComparison.OrdinalIgnoreCase)>=0?" [indício de redirecionamento RDP]":""));}}
+   b.AppendLine("RECEPÇÃO NO FC: NÃO VERIFICADA. Confirme na VM qual COM está redirecionada e use o leitor habitual do FC para verificar o peso. Não há API de reconexão do FC validada neste projeto.");
+   try{b.Append(FcRdp.DescribeRdp(FcRdp.FindRdp(FcRdp.DesktopFolders())));}catch(Exception ex){b.AppendLine("Arquivos .rdp não consultados: "+ex.GetType().Name);}
+   b.Append(FcGuide.Table());b.AppendLine(FcGuide.TaraNote);
+   b.AppendLine(SerialEvents());
+   b.AppendLine("Se mstsc mantiver a porta aberta, esta ferramenta não pode compartilhar ou forçar a liberação do mesmo identificador. Reconexão exige ação assistida do operador; nenhuma sessão será encerrada.");
+   try{b.AppendLine("MONITOR: "+Com1HealthService.ReadStatus());}catch(Exception ex){b.AppendLine("MONITOR: indisponível/não instalado — "+ex.GetType().Name);}
+   return b.ToString();
+  }
+  internal static string DriverDetails(System.Collections.Generic.IEnumerable<PortIdentity> inventory,Action<Device,Action<string>> collect){
+   var ports=inventory.Where(p=>SelectedPort.Valid(p.Port)).ToArray();var text=new StringBuilder();text.AppendLine("METADADOS DE DRIVERS — somente leitura, até 16 portas. Não comprova comunicação.");
+   foreach(var port in ports.Take(16)){text.AppendLine(port.Port+" | "+port.Id);try{collect(new Device{Id=port.Id,Name=port.Name},delegate(string line){text.AppendLine(line);});}catch(Exception ex){text.AppendLine("Consulta de driver incompleta: "+ex.GetType().Name+" — "+ex.Message);}}
+   if(ports.Length>16)text.AppendLine("Metadados abreviados: mais de 16 portas. Não foram consultados todos os drivers.");return text.ToString();
+  }
+  internal static string SerialEvents(){
+   var text=new StringBuilder();text.AppendLine("EVENTOS SERIAIS/PnP — últimos 30 minutos, até 10 registros; ausência de evento não comprova comunicação.");
+   try{var query=new System.Diagnostics.Eventing.Reader.EventLogQuery("System",System.Diagnostics.Eventing.Reader.PathType.LogName,"*[System[(Provider[@Name='Serial'] or Provider[@Name='Microsoft-Windows-Kernel-PnP']) and TimeCreated[timediff(@SystemTime) <= 1800000]]]"){ReverseDirection=true};using(var reader=new System.Diagnostics.Eventing.Reader.EventLogReader(query)){int count=0;for(int i=0;i<10;i++){using(var record=reader.ReadEvent()){if(record==null)break;count++;string message;try{message=record.FormatDescription()??"Mensagem indisponível";}catch(Exception ex){message="Mensagem não formatada: "+ex.GetType().Name;}if(message.Length>1024)message=message.Substring(0,1024)+" [abreviada]";text.AppendLine(record.TimeCreated+" | "+record.ProviderName+" | evento "+record.Id+" | "+message);}}if(count==0)text.AppendLine("Nenhum registro correspondente no período consultado.");}}catch(Exception ex){text.AppendLine("Consulta de eventos incompleta: "+ex.GetType().Name+" — "+ex.Message);}return text.ToString();
+  }
+ }
+}

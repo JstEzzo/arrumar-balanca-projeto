@@ -1,0 +1,32 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+    paths: ['codigo/**', '.github/workflows/testes.yml']
+  pull_request:
+    paths: ['codigo/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Gerar e testar
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gerar o programa e rodar os testes
+        shell: powershell
+        run: .\codigo\scripts\build.ps1 -Platform anycpu -Tests
+      - name: Guardar o programa e os registros
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: programa-e-testes
+          path: |
+            codigo/build/candidate/anycpu/Arrumar*.exe
+            codigo/build/testes/anycpu/*.txt
+          retention-days: 14

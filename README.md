@@ -14,6 +14,13 @@ Programa para Windows que **restabelece a comunicação da balança Gehaka BK400
 
 <sub>Todas as imagens deste documento foram geradas em modo de demonstração, com dados fictícios. Nenhuma porta real foi usada.</sub>
 
+## Download
+
+**[Baixar o Arrumar Balança 1.27-rc12](https://github.com/JstEzzo/arrumar-balanca-projeto/releases/tag/v1.27.0-rc.12)**: abra a página e clique em `ArrumarBalanca-v1.27-rc12.exe`, em *Assets*. Não é necessário instalar.
+
+- Código de conferência (SHA256): `1C9B724F9463BEC9E006B305B048D8C04854E832CBE32C478752B8B010AC6680`
+- Todas as versões publicadas ficam em [Releases](https://github.com/JstEzzo/arrumar-balanca-projeto/releases).
+
 ---
 
 ## 1. O problema
@@ -89,7 +96,7 @@ Exemplos de cada tela estão em [Funções do programa](<documentacao/1 - Funcoe
 
 | Pasta | Conteúdo |
 |---|---|
-| `programa` | `Arrumar Balança v1.27-rc12.exe`. SHA256: `1C9B724F9463BEC9E006B305B048D8C04854E832CBE32C478752B8B010AC6680` |
+| `programa` | `Arrumar Balança v1.27-rc12.exe`, o mesmo arquivo da [release](https://github.com/JstEzzo/arrumar-balanca-projeto/releases/tag/v1.27.0-rc.12) |
 | `documentacao` | Os cinco documentos da tabela acima |
 | `imagens` | Telas do programa, em modo de demonstração |
 | `codigo` | Código-fonte em C#, testes automáticos e scripts de compilação |
